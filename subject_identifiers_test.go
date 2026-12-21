@@ -124,6 +124,52 @@ func TestSPAssertionSubjectWithoutIdentifierRefused(t *testing.T) {
 	}
 }
 
+// An IdP such as ADFS without a NameID claim rule identifies the user only
+// through an attribute. With AcceptAssertionWithoutSubjectIdentifier such an
+// assertion is accepted with a nil NameID and its attributes intact.
+func TestSPAssertionSubjectWithoutIdentifierAccepted(t *testing.T) {
+	e := spcovSetup(t)
+	e.sp.AcceptAssertionWithoutSubjectIdentifier = true
+	a := e.assertion()
+	a.Subject.NameID = nil
+	a.AttributeStatements = []AttributeStatement{{Attributes: []Attribute{
+		{Name: "persistent-id", Values: []AttributeValue{{Value: "user-42"}}},
+	}}}
+	assertion, err := sidParse(t, e, a, nil)
+	if err != nil {
+		t.Fatalf("ParseXMLResponse: %v", spcovPrivateErr(t, err))
+	}
+	assert.Check(t, assertion.Subject.NameID == nil)
+	assert.Check(t, assertion.Subject.BaseID == nil)
+	assert.Assert(t, is.Len(assertion.AttributeStatements, 1))
+	assert.Check(t, is.Equal("user-42", assertion.AttributeStatements[0].Attributes[0].Values[0].Value))
+}
+
+// AcceptAssertionWithoutSubjectIdentifier relaxes only the identifier: the
+// Recipient, InResponseTo and expiry checks of the bearer SubjectConfirmation
+// still run.
+func TestSPAssertionSubjectWithoutIdentifierStillNeedsBearerConfirmation(t *testing.T) {
+	e := spcovSetup(t)
+	e.sp.AcceptAssertionWithoutSubjectIdentifier = true
+	a := e.assertion()
+	a.Subject.NameID = nil
+	a.Subject.SubjectConfirmations[0].SubjectConfirmationData.Recipient = "https://attacker.example.com/acs"
+	_, err := sidParse(t, e, a, nil)
+	assert.Check(t, err != nil)
+	assert.Check(t, is.ErrorContains(spcovPrivateErr(t, err), "Recipient"))
+}
+
+// The option does not admit a BaseID: that still needs AcceptAssertionBaseID.
+func TestSPAssertionSubjectWithoutIdentifierOptionKeepsBaseIDRefused(t *testing.T) {
+	e := spcovSetup(t)
+	e.sp.AcceptAssertionWithoutSubjectIdentifier = true
+	a := e.assertion()
+	a.Subject.NameID = nil
+	a.Subject.BaseID = sidBaseID()
+	_, err := sidParse(t, e, a, nil)
+	assert.Check(t, errors.Is(err, ErrUnsupported), "got %v", spcovPrivateErr(t, err))
+}
+
 // saml-core §2.4.1: BaseID, NameID and EncryptedID are alternatives.
 func TestSPAssertionSubjectBaseIDWithNameIDRefused(t *testing.T) {
 	e := spcovSetup(t)

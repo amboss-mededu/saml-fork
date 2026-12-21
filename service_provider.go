@@ -505,8 +505,21 @@ type ServiceProvider struct {
 	// the BaseID itself: samlsp, for one, takes the session subject from
 	// the NameID only. If false, such an assertion is refused with an error
 	// matching ErrUnsupported. An assertion whose Subject has none of
-	// BaseID, NameID and EncryptedID is always refused (ErrMissingElement).
+	// BaseID, NameID and EncryptedID is refused (ErrMissingElement) unless
+	// AcceptAssertionWithoutSubjectIdentifier is set.
 	AcceptAssertionBaseID bool
+
+	// AcceptAssertionWithoutSubjectIdentifier, if true, lets the SP accept an
+	// assertion whose Subject has none of BaseID, NameID and EncryptedID, as
+	// the schema allows (saml-core-2.0-os §2.4.1). Some IdPs, such as ADFS
+	// without a NameID claim rule, identify the user only through an
+	// attribute. The returned assertion's Subject.NameID is then nil and
+	// samlsp's session has an empty subject, so the caller must identify the
+	// user from an attribute and refuse the login when it is missing. The
+	// Subject's SubjectConfirmations and every other check of the assertion
+	// still apply. If false, such an assertion is refused with an error
+	// matching ErrMissingElement.
+	AcceptAssertionWithoutSubjectIdentifier bool
 }
 
 // AssertionReplayCache records the IDs of accepted assertions, so that each
@@ -2053,7 +2066,8 @@ func (sp *ServiceProvider) decryptEncryptedID(nameID *NameID, encryptedID *etree
 // validateSubjectIdentifier makes sure subject identifies the principal.
 // The Subject of a login assertion is the principal the SP establishes a
 // session for (saml-core §2.4.1, saml-profiles §4.1.4.2), so one with no
-// identifier is refused rather than accepted with a nil NameID. (A NameID
+// identifier is refused rather than accepted with a nil NameID, unless
+// AcceptAssertionWithoutSubjectIdentifier is set. (A NameID
 // with an empty value is still accepted: this package's own IdP issues one
 // for a Session with no NameID.) A BaseID is accepted only if AcceptAssertionBaseID is
 // set, since its content is defined by an extension this package does not
@@ -2069,6 +2083,9 @@ func (sp *ServiceProvider) validateSubjectIdentifier(subject *Subject) error {
 	case subject.EncryptedID != nil:
 		return classify(errors.New("assertion Subject EncryptedID has not been decrypted"), ErrMalformedMessage)
 	case subject.NameID == nil:
+		if sp.AcceptAssertionWithoutSubjectIdentifier {
+			return nil
+		}
 		return classify(errors.New("assertion Subject has no BaseID, NameID or EncryptedID"), ErrMissingElement)
 	}
 	return nil
