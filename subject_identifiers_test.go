@@ -124,6 +124,35 @@ func TestSPAssertionSubjectWithoutIdentifierRefused(t *testing.T) {
 	}
 }
 
+// Amboss patch: some IDPs send a Subject with only SubjectConfirmations and
+// identify the user by attributes alone. AcceptAssertionWithoutSubjectIdentifier
+// restores the pre-v0.6 behaviour of accepting them with a nil NameID.
+func TestSPAssertionSubjectWithoutIdentifierAccepted(t *testing.T) {
+	e := spcovSetup(t)
+	e.sp.AcceptAssertionWithoutSubjectIdentifier = true
+	a := e.assertion()
+	a.Subject.NameID = nil
+	assertion, err := sidParse(t, e, a, nil)
+	if err != nil {
+		t.Fatalf("ParseXMLResponse: %v", spcovPrivateErr(t, err))
+	}
+	assert.Check(t, assertion.Subject.NameID == nil)
+	assert.Check(t, assertion.Subject.BaseID == nil)
+	assert.Check(t, len(assertion.Subject.SubjectConfirmations) > 0)
+}
+
+// The flag only relaxes a missing identifier: a BaseID is still governed by
+// AcceptAssertionBaseID.
+func TestSPAssertionWithoutSubjectIdentifierStillRefusesBaseID(t *testing.T) {
+	e := spcovSetup(t)
+	e.sp.AcceptAssertionWithoutSubjectIdentifier = true
+	a := e.assertion()
+	a.Subject.NameID = nil
+	a.Subject.BaseID = sidBaseID()
+	_, err := sidParse(t, e, a, nil)
+	assert.Check(t, errors.Is(err, ErrUnsupported), "got %v", spcovPrivateErr(t, err))
+}
+
 // saml-core §2.4.1: BaseID, NameID and EncryptedID are alternatives.
 func TestSPAssertionSubjectBaseIDWithNameIDRefused(t *testing.T) {
 	e := spcovSetup(t)
